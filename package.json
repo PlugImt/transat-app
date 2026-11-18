@@ -10,6 +10,7 @@
     "web": "expo start --web",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/support/register.mjs --test tests/notifications/",
     "test:ios-extension": "sh tests/ios/notification-service/run.sh",
+    "test:unit": "node --test \"src/**/*.test.ts\"",
     "check-types": "tsc -noEmit",
     "lint": "biome lint",
     "format": "biome check --write",

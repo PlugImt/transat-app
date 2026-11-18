@@ -758,7 +758,16 @@
         "storage": "Not enough storage space",
         "network": "Network error",
         "unknown": "Something went wrong"
-      }
+      },
+      "selectAll": "Select all",
+      "deselectAll": "Deselect all",
+      "selectEvent": "Select",
+      "deselectEvent": "Deselect",
+      "selectAllFailed": "Couldn't load the event's photos. Check your connection.",
+      "largeTitle": "Download {{count}} photos?",
+      "largeMessage": "The originals take up a lot of space (often several GB for a whole event). Keep the app open until it finishes.",
+      "largeCellular": "You're on mobile data: Wi-Fi is recommended.",
+      "largeConfirm": "Download"
     },
     "albumUnavailable": "This album is no longer available",
     "albumUnavailableHint": "It may have been removed or is not published yet.",

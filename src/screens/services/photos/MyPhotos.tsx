@@ -22,8 +22,14 @@ import {
   usePhotoSelection,
   useSelectionMode,
 } from "@/hooks/services/photos/usePhotoSelection";
+import {
+  canSelectAlbum,
+  useAlbumFullySelected,
+  useSelectAlbum,
+} from "@/hooks/services/photos/useSelectAlbum";
 import { paths } from "@/navigation/paths";
 import { PhotoGrid } from "./components/PhotoGrid";
+import { PhotoMenu } from "./components/PhotoMenu";
 import { PhotoSelectionBar } from "./components/PhotoSelectionBar";
 
 /** The photos where face recognition found the user. Without consent or selfie, it leads to the settings. */
@@ -37,6 +43,8 @@ export const MyPhotos = () => {
   const reject = useRejectMyPhoto();
   const { store, onLimit } = usePhotoSelection();
   const selecting = useSelectionMode(store);
+  const { toggleAlbum, toggleAll } = useSelectAlbum(store, onLimit, "mine");
+  const allSelected = useAlbumFullySelected(store, null, "mine");
   const [refreshing, setRefreshing] = useState(false);
   const { toast } = useToast();
   // The photo waiting for the "not me" confirmation.
@@ -124,13 +132,25 @@ export const MyPhotos = () => {
         className="gap-0 px-0"
         onRefresh={refresh}
         refreshing={refreshing}
-        header={settingsButton}
+        header={
+          <View className="flex-row items-center">
+            {settingsButton}
+            <PhotoMenu
+              selection={store}
+              selectAll={
+                canSelectAlbum ? { onPress: toggleAll, allSelected } : undefined
+              }
+            />
+          </View>
+        }
         onBack={selecting ? () => store.clear() : undefined}
         asChildren
       >
         <PhotoGrid
           selection={store}
           onSelectionLimit={onLimit}
+          onSelectAlbum={canSelectAlbum ? toggleAlbum : undefined}
+          selectionScope="mine"
           photos={query.photos}
           grouping="event"
           hasMore={query.hasNextPage}

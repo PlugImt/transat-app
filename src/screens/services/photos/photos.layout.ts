@@ -23,6 +23,8 @@ export type DayHeaderRow = {
   endDate: Date | null;
   /** The event the group belongs to, when it is grouped by event and has one. */
   title: string | null;
+  /** The event's album, when grouped by event: lets the whole event be selected from its header. */
+  albumId: number | null;
   height: number;
   offset: number;
 };
@@ -380,6 +382,7 @@ export const buildRows = (
       date: spansDays ? first : new Date(photos[start].sort_at),
       endDate: spansDays ? last : null,
       title,
+      albumId: grouping === "event" ? photos[start].album_id : null,
       height,
       offset,
     });

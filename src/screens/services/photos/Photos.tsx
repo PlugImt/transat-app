@@ -21,6 +21,10 @@ import type { PhotoAlbum } from "@/dto";
 import { useFaceStatus } from "@/hooks/services/photos/useFaces";
 import { usePhotoSelection } from "@/hooks/services/photos/usePhotoSelection";
 import { usePhotoAlbums, usePhotos } from "@/hooks/services/photos/usePhotos";
+import {
+  canSelectAlbum,
+  useSelectAlbum,
+} from "@/hooks/services/photos/useSelectAlbum";
 import { paths } from "@/navigation/paths";
 import { AlbumCard } from "./components/AlbumCard";
 import { MyPhotosAlbumCard } from "./components/MyPhotosAlbumCard";
@@ -95,6 +99,7 @@ const PhotoGallery = ({
   const { t } = useTranslation();
   const router = useRouter();
   const { store, onLimit } = usePhotoSelection();
+  const { toggleAlbum } = useSelectAlbum(store, onLimit);
   const query = usePhotos();
   const { refreshing, onRefresh } = useRefresh(query.refresh);
 
@@ -138,6 +143,7 @@ const PhotoGallery = ({
         <PhotoGrid
           selection={store}
           onSelectionLimit={onLimit}
+          onSelectAlbum={canSelectAlbum ? toggleAlbum : undefined}
           photos={query.photos}
           grouping="event"
           header={header}

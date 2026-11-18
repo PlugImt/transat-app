@@ -758,7 +758,16 @@
         "storage": "Espace de stockage insuffisant",
         "network": "Erreur réseau",
         "unknown": "Une erreur est survenue"
-      }
+      },
+      "selectAll": "Tout sélectionner",
+      "deselectAll": "Tout désélectionner",
+      "selectEvent": "Sélectionner",
+      "deselectEvent": "Désélectionner",
+      "selectAllFailed": "Impossible de charger les photos de l'évènement. Vérifiez votre connexion.",
+      "largeTitle": "Télécharger {{count}} photos ?",
+      "largeMessage": "Les originaux prennent beaucoup de place (souvent plusieurs Go pour un évènement entier). Gardez l'application ouverte jusqu'à la fin.",
+      "largeCellular": "Vous êtes en données mobiles : le Wi-Fi est recommandé.",
+      "largeConfirm": "Télécharger"
     },
     "albumUnavailable": "Cet album n'est plus disponible",
     "albumUnavailableHint": "Il a peut-être été supprimé ou n'est pas encore publié.",

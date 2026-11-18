@@ -1,4 +1,9 @@
-import { Check, EllipsisVertical, SquareCheck } from "lucide-react-native";
+import {
+  Check,
+  CheckCheck,
+  EllipsisVertical,
+  SquareCheck,
+} from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { IconButton } from "@/components/common/Button";
@@ -17,8 +22,11 @@ import type { PhotoSelectionStore } from "@/hooks/services/photos/usePhotoSelect
 /** Page header actions of the photo views: start selecting (otherwise only a long press does) and the grid density. */
 export const PhotoMenu = ({
   selection,
+  selectAll,
 }: {
   selection: PhotoSelectionStore;
+  /** Selects every photo of the album, loaded or not (album screen, mobile app only). */
+  selectAll?: { onPress: () => void; allSelected: boolean };
 }) => {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -39,6 +47,17 @@ export const PhotoMenu = ({
           icon={<SquareCheck size={16} color={theme.text} />}
           onPress={() => selection.enter()}
         />
+        {selectAll && (
+          <DropdownMenuItem
+            label={t(
+              selectAll.allSelected
+                ? "photos.selection.deselectAll"
+                : "photos.selection.selectAll",
+            )}
+            icon={<CheckCheck size={16} color={theme.text} />}
+            onPress={selectAll.onPress}
+          />
+        )}
         <View className="h-px" style={{ backgroundColor: theme.border }} />
         <Text variant="sm" color="muted" className="px-4 pb-1 pt-3">
           {t("photos.layout.title")}

@@ -724,7 +724,16 @@
         "storage": "存储空间不足",
         "network": "网络错误",
         "unknown": "出了点问题"
-      }
+      },
+      "selectAll": "全选",
+      "deselectAll": "取消全选",
+      "selectEvent": "选择",
+      "deselectEvent": "取消选择",
+      "selectAllFailed": "无法加载该活动的照片，请检查网络连接。",
+      "largeTitle": "下载 {{count}} 张照片？",
+      "largeMessage": "原图占用空间很大（整个活动通常有数 GB）。请在下载完成前保持应用打开。",
+      "largeCellular": "你正在使用移动数据，建议使用 Wi-Fi。",
+      "largeConfirm": "下载"
     },
     "albumUnavailable": "此相册已不可用",
     "albumUnavailableHint": "可能已被删除或尚未发布。",

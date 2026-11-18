@@ -1,12 +1,14 @@
+import NetInfo from "@react-native-community/netinfo";
 import { useNavigation } from "expo-router";
 import { Download, RotateCw, Settings, X } from "lucide-react-native";
 import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { BackHandler, Linking, View } from "react-native";
+import { Alert, BackHandler, Linking, View } from "react-native";
 import { Button, IconButton } from "@/components/common/Button";
 import { FloatingActionBar } from "@/components/common/FloatingActionBar";
 import { Text } from "@/components/common/Text";
 import { useToast } from "@/components/common/Toast";
+import { PHOTO_LARGE_DOWNLOAD } from "@/constants";
 import { useBulkSavePhotos } from "@/hooks/services/photos/useBulkSavePhotos";
 import {
   type PhotoSelectionStore,
@@ -78,8 +80,43 @@ export const PhotoSelectionBar = ({
     return () => subscription.remove();
   }, [mode, exit]);
 
+  /**
+   * A whole event can mean thousands of MB: from PHOTO_LARGE_DOWNLOAD photos on, the user confirms first, warned about
+   * storage and, on mobile data, advised to use Wi-Fi. Retrying failed photos never asks.
+   */
+  const confirmLarge = async () => {
+    if (hasFailures || count < PHOTO_LARGE_DOWNLOAD) return true;
+    const network = await NetInfo.fetch().catch(() => null);
+    const cellular = network?.type === "cellular";
+    return new Promise<boolean>((resolve) => {
+      Alert.alert(
+        t("photos.selection.largeTitle", { count }),
+        [
+          t("photos.selection.largeMessage"),
+          cellular ? t("photos.selection.largeCellular") : null,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        [
+          {
+            text: t("common.cancel"),
+            style: "cancel",
+            onPress: () => resolve(false),
+          },
+          {
+            text: t("photos.selection.largeConfirm"),
+            style: "default",
+            onPress: () => resolve(true),
+          },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      );
+    });
+  };
+
   const download = async () => {
     hapticFeedback.light();
+    if (!(await confirmLarge())) return;
     store.locked = true;
     let outcome: Awaited<ReturnType<typeof start>>;
     try {

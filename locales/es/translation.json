@@ -727,7 +727,16 @@
         "storage": "Espacio de almacenamiento insuficiente",
         "network": "Error de red",
         "unknown": "Algo salió mal"
-      }
+      },
+      "selectAll": "Seleccionar todo",
+      "deselectAll": "Deseleccionar todo",
+      "selectEvent": "Seleccionar",
+      "deselectEvent": "Deseleccionar",
+      "selectAllFailed": "No se pudieron cargar las fotos del evento. Comprueba tu conexión.",
+      "largeTitle": "¿Descargar {{count}} fotos?",
+      "largeMessage": "Los originales ocupan mucho espacio (a menudo varios GB para un evento completo). Mantén la app abierta hasta que termine.",
+      "largeCellular": "Estás usando datos móviles: se recomienda Wi-Fi.",
+      "largeConfirm": "Descargar"
     },
     "albumUnavailable": "Este álbum ya no está disponible",
     "albumUnavailableHint": "Puede que se haya eliminado o que aún no esté publicado.",

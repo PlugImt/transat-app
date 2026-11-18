@@ -123,6 +123,45 @@ export class PhotoSelectionStore {
     return true;
   }
 
+  /**
+   * Selects many photos at once (a whole event), entering selection mode. Photos not loaded in the grid yet are
+   * selected too: tiles read their state by id when they appear. Returns how many could not be added because of the
+   * limit.
+   */
+  addMany(ids: string[]) {
+    if (this.locked) return 0;
+    const wasOn = this.modeOn;
+    const added: string[] = [];
+    let refused = 0;
+    for (const id of ids) {
+      if (this.selected.has(id)) continue;
+      if (this.selected.size >= this.limit) {
+        refused += 1;
+        continue;
+      }
+      this.selected.add(id);
+      this.failed.delete(id);
+      added.push(id);
+    }
+    this.modeOn = this.modeOn || this.selected.size > 0;
+    this.commit(wasOn ? added : "all");
+    return refused;
+  }
+
+  /** Deselects many photos at once; selection mode stays on, as after deselecting from the menu. */
+  removeMany(ids: string[]) {
+    if (this.locked) return;
+    const removed = ids.filter((id) => this.selected.delete(id));
+    for (const id of removed) this.failed.delete(id);
+    this.pinned = this.pinned || this.selected.size === 0;
+    this.commit(removed);
+  }
+
+  /** Whether every one of these photos is selected (an event's "Select all" then reads "Deselect"). */
+  hasAll(ids: readonly string[]) {
+    return ids.length > 0 && ids.every((id) => this.selected.has(id));
+  }
+
   /** Keeps only the photos that failed, marked as such, so the user sees what still needs saving. */
   keepFailed(ids: string[]) {
     const touched = [...this.selected];

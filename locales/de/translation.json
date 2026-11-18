@@ -727,7 +727,16 @@
         "storage": "Nicht genug Speicherplatz",
         "network": "Netzwerkfehler",
         "unknown": "Etwas ist schiefgelaufen"
-      }
+      },
+      "selectAll": "Alle auswählen",
+      "deselectAll": "Auswahl aufheben",
+      "selectEvent": "Auswählen",
+      "deselectEvent": "Abwählen",
+      "selectAllFailed": "Die Fotos der Veranstaltung konnten nicht geladen werden. Prüfe deine Verbindung.",
+      "largeTitle": "{{count}} Fotos herunterladen?",
+      "largeMessage": "Die Originale brauchen viel Speicher (für eine ganze Veranstaltung oft mehrere GB). Lass die App bis zum Ende geöffnet.",
+      "largeCellular": "Du nutzt mobile Daten: WLAN wird empfohlen.",
+      "largeConfirm": "Herunterladen"
     },
     "albumUnavailable": "Dieses Album ist nicht mehr verfügbar",
     "albumUnavailableHint": "Es wurde möglicherweise entfernt oder ist noch nicht veröffentlicht.",

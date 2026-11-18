@@ -20,6 +20,11 @@ import {
   useAlbumPhotos,
   usePhotoAlbum,
 } from "@/hooks/services/photos/usePhotos";
+import {
+  canSelectAlbum,
+  useAlbumFullySelected,
+  useSelectAlbum,
+} from "@/hooks/services/photos/useSelectAlbum";
 import { paramNumber, paramString } from "@/navigation/params";
 import { paths } from "@/navigation/paths";
 import { shareLink } from "@/utils/photo.utils";
@@ -42,6 +47,8 @@ export const AlbumDetails = () => {
   const query = useAlbumPhotos(id);
   const { store, onLimit } = usePhotoSelection();
   const selecting = useSelectionMode(store);
+  const { toggleAlbum } = useSelectAlbum(store, onLimit);
+  const allSelected = useAlbumFullySelected(store, id);
   const [refreshing, setRefreshing] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -125,7 +132,14 @@ export const AlbumDetails = () => {
                 onPress={shareAlbum}
               />
             )}
-            <PhotoMenu selection={store} />
+            <PhotoMenu
+              selection={store}
+              selectAll={
+                canSelectAlbum
+                  ? { onPress: () => toggleAlbum(id), allSelected }
+                  : undefined
+              }
+            />
           </View>
         }
         // Back leaves selection first (the system Back button does the same).

@@ -1,8 +1,11 @@
 import {
   type ComponentProps,
+  createContext,
   memo,
   type ReactElement,
   useCallback,
+  useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,9 +13,11 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ActivityIndicator,
   Alert,
   type FlatList,
   Linking,
+  Platform,
   Pressable,
   useWindowDimensions,
   View,
@@ -38,9 +43,19 @@ import { useCanGoBack } from "@/hooks/common/useCanGoBack";
 import { usePhotoLayout } from "@/hooks/services/photos/usePhotoLayout";
 import {
   type PhotoSelectionStore,
+  useSelectionMode,
   useSelectionSummary,
 } from "@/hooks/services/photos/usePhotoSelection";
+import {
+  type SelectionScope,
+  useAlbumFullySelected,
+} from "@/hooks/services/photos/useSelectAlbum";
 import { hapticFeedback } from "@/utils/haptics.utils";
+import {
+  autoScrollStep,
+  dragRangeUpdate,
+  imageIndexAt,
+} from "../photos.dragSelect";
 import {
   buildRows,
   columnsFor,
@@ -87,7 +102,14 @@ type PhotoGridProps = Omit<
   selection?: PhotoSelectionStore;
   /** The selection limit was hit. */
   onSelectionLimit?: () => void;
+  /** Selects (or deselects) a whole event from its header while selecting; resolves once done. */
+  onSelectAlbum?: (albumId: number) => Promise<void>;
+  /** What an event means for `onSelectAlbum`: its whole album, or only the user's photos in it. */
+  selectionScope?: SelectionScope;
 };
+
+/** The grid's selection scope, for the event headers deep in the list. */
+const SelectionScopeContext = createContext<SelectionScope>("library");
 
 const VIEWABILITY = { itemVisiblePercentThreshold: 1 } as const;
 // Pinch ratio (relative to where the last level change happened) that moves one level.
@@ -110,6 +132,8 @@ export const PhotoGrid = ({
   onNotMe,
   selection,
   onSelectionLimit,
+  onSelectAlbum,
+  selectionScope = "library",
   ...listProps
 }: PhotoGridProps) => {
   const { t } = useTranslation();
@@ -260,12 +284,17 @@ export const PhotoGrid = ({
             pinned={pinned}
             scrollY={headerContext.scrollY}
             headerShown={headerContext.headerShown}
+            selection={selection}
+            onSelectAlbum={onSelectAlbum}
           />
         ) : (
           <DayHeader
             date={item.date}
             endDate={item.endDate}
             title={item.title}
+            albumId={item.albumId}
+            selection={selection}
+            onSelectAlbum={onSelectAlbum}
           />
         )
       ) : (
@@ -284,6 +313,7 @@ export const PhotoGrid = ({
       handlePress,
       handleLongPress,
       selection,
+      onSelectAlbum,
       headerContext,
       headerInfo,
       pinned,
@@ -326,6 +356,205 @@ export const PhotoGrid = ({
     [stepLevel],
   );
 
+  /*
+   * Long press, then drag: every image between the first one and the one under the finger takes the same state
+   * (selected, or deselected when the drag started on a selected photo), as in the native galleries. Going back
+   * restores what the range leaves. Near the top or bottom edge the list scrolls on its own.
+   */
+  const tabBarInset = useTabBarInset() ?? 0;
+  const [dragging, setDragging] = useState(false);
+  const viewportHeight = useRef(0);
+  const contentHeight = useRef(0);
+  // Touch down: the photo under the finger and the selection as it was, before a long press changes them.
+  const pressed = useRef<{
+    index: number;
+    wasSelected: boolean;
+    before: Set<string>;
+  } | null>(null);
+  const drag = useRef<{
+    anchor: number;
+    last: number;
+    select: boolean;
+    before: Set<string>;
+    x: number;
+    y: number;
+    offset: number;
+    warned: boolean;
+  } | null>(null);
+  const scrollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const scrollOffset = useCallback(
+    () => headerContext?.scrollY.value ?? 0,
+    [headerContext],
+  );
+
+  const hitTest = useCallback(
+    (x: number, y: number, offset: number) =>
+      imageIndexAt(
+        live.current.layout.rows,
+        live.current.rowsStart,
+        live.current.layout.imageIndex,
+        x,
+        y + offset,
+      ),
+    [],
+  );
+
+  const extendTo = useCallback(
+    (index: number) => {
+      const d = drag.current;
+      if (!d || !selection || index === d.last) return;
+      const ids = live.current.layout.images.map((image) => image.id);
+      const { toSelect, toDeselect } = dragRangeUpdate({
+        ids,
+        anchor: d.anchor,
+        from: d.last < 0 ? d.anchor : d.last,
+        to: index,
+        select: d.select,
+        selectedBefore: (id) => d.before.has(id),
+      });
+      const refused = selection.addMany(toSelect);
+      selection.removeMany(toDeselect);
+      if (refused > 0 && !d.warned) {
+        d.warned = true;
+        onSelectionLimit?.();
+      }
+      d.last = index;
+      hapticFeedback.light();
+    },
+    [selection, onSelectionLimit],
+  );
+
+  const stopAutoScroll = useCallback(() => {
+    if (scrollTimer.current) clearInterval(scrollTimer.current);
+    scrollTimer.current = null;
+  }, []);
+
+  // The visible part of the list: under the page header, above the selection bar and the tab bar.
+  const visibleBounds = useCallback(
+    () => ({
+      top: HEADER_HEIGHT,
+      bottom:
+        viewportHeight.current -
+        FLOATING_ACTION_BAR_HEIGHT -
+        FLOATING_ACTION_BAR_BOTTOM -
+        tabBarInset,
+    }),
+    [tabBarInset],
+  );
+
+  const autoScroll = useCallback(() => {
+    const d = drag.current;
+    if (!d) return stopAutoScroll();
+    const { top, bottom } = visibleBounds();
+    const step = autoScrollStep(d.y, top, bottom);
+    const max = Math.max(0, contentHeight.current - viewportHeight.current);
+    const next = Math.min(max, Math.max(0, d.offset + step));
+    if (step === 0 || next === d.offset) return stopAutoScroll();
+    d.offset = next;
+    listRef.current?.scrollToOffset({ offset: next, animated: false });
+    const index = hitTest(d.x, d.y, next);
+    if (index !== null) extendTo(index);
+  }, [visibleBounds, hitTest, extendTo, stopAutoScroll]);
+
+  useEffect(() => stopAutoScroll, [stopAutoScroll]);
+
+  const finishDrag = useCallback(() => {
+    stopAutoScroll();
+    pressed.current = null;
+    if (drag.current) {
+      drag.current = null;
+      setDragging(false);
+    }
+  }, [stopAutoScroll]);
+
+  // The gesture is built once and reads the latest callbacks through this ref: a re-render during the drag (it starts
+  // one) must never replace the gesture under the finger, which would drop its end and leave the list frozen.
+  const dragHandlers = useRef({
+    hitTest,
+    extendTo,
+    visibleBounds,
+    autoScroll,
+    finishDrag,
+    scrollOffset,
+    selection,
+  });
+  dragHandlers.current = {
+    hitTest,
+    extendTo,
+    visibleBounds,
+    autoScroll,
+    finishDrag,
+    scrollOffset,
+    selection,
+  };
+
+  const dragEnabled = !!selection && Platform.OS !== "web";
+  const dragSelect = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .enabled(dragEnabled)
+        .activateAfterLongPress(300)
+        .onBegin((e) => {
+          const { selection, hitTest, scrollOffset } = dragHandlers.current;
+          if (!selection || selection.locked) return;
+          const index = hitTest(e.x, e.y, scrollOffset());
+          const photo =
+            index === null ? undefined : live.current.layout.images[index];
+          pressed.current = photo
+            ? {
+                index: index as number,
+                wasSelected: selection.has(photo.id),
+                before: new Set(selection.ids()),
+              }
+            : null;
+        })
+        .onStart((e) => {
+          const { selection, extendTo, scrollOffset } = dragHandlers.current;
+          const start = pressed.current;
+          if (!start || !selection || selection.locked) return;
+          drag.current = {
+            anchor: start.index,
+            last: -1,
+            select: !start.wasSelected,
+            before: start.before,
+            x: e.x,
+            y: e.y,
+            offset: scrollOffset(),
+            warned: false,
+          };
+          setDragging(true);
+          hapticFeedback.medium();
+          extendTo(start.index);
+        })
+        .onUpdate((e) => {
+          const d = drag.current;
+          if (!d) return;
+          const { hitTest, extendTo, visibleBounds, scrollOffset } =
+            dragHandlers.current;
+          d.x = e.x;
+          d.y = e.y;
+          d.offset = scrollOffset();
+          const index = hitTest(e.x, e.y, d.offset);
+          if (index !== null) extendTo(index);
+          const { top, bottom } = visibleBounds();
+          if (!scrollTimer.current && autoScrollStep(e.y, top, bottom) !== 0) {
+            scrollTimer.current = setInterval(
+              () => dragHandlers.current.autoScroll(),
+              16,
+            );
+          }
+        })
+        .onFinalize(() => dragHandlers.current.finishDrag()),
+    [dragEnabled],
+  );
+
+  const gesture = useMemo(
+    () => Gesture.Simultaneous(pinch, dragSelect),
+    [pinch, dragSelect],
+  );
+
   const pageFooter = loadMoreFailed ? (
     <Pressable
       onPress={onRetryMore ?? onLoadMore}
@@ -366,9 +595,17 @@ export const PhotoGrid = ({
   const columns = columnsForLevel(level, width);
 
   return (
-    <>
-      <GestureDetector gesture={pinch}>
-        <View style={{ flex: 1 }}>
+    <SelectionScopeContext.Provider value={selectionScope}>
+      <GestureDetector gesture={gesture}>
+        <View
+          style={{ flex: 1 }}
+          onLayout={(e) => {
+            viewportHeight.current = e.nativeEvent.layout.height;
+          }}
+          // Safety net: the finger left the grid, whatever the gesture reported.
+          onTouchEnd={finishDrag}
+          onTouchCancel={finishDrag}
+        >
           <Animated.FlatList
             {...listProps}
             ref={listRef as never}
@@ -395,6 +632,16 @@ export const PhotoGrid = ({
             updateCellsBatchingPeriod={40}
             // Android clips by default; flipping it once headers exist (empty list, then rows) crashes addViewAt.
             removeClippedSubviews={false}
+            // The finger selects while dragging: the list only moves through the edge auto-scroll.
+            scrollEnabled={!dragging}
+            onContentSizeChange={(w, h) => {
+              contentHeight.current = h;
+              (
+                listProps.onContentSizeChange as
+                  | ((width: number, height: number) => void)
+                  | undefined
+              )?.(w, h);
+            }}
           />
         </View>
       </GestureDetector>
@@ -408,7 +655,7 @@ export const PhotoGrid = ({
           onNotMe={onNotMe}
         />
       )}
-    </>
+    </SelectionScopeContext.Provider>
   );
 };
 
@@ -506,44 +753,116 @@ const useDateLabel = (date: Date, endDate: Date | null) => {
   return label.charAt(0).toUpperCase() + label.slice(1);
 };
 
+/**
+ * "Select" on an event header, shown only while selecting: picks every photo of the event, including the ones not
+ * loaded yet, and turns into "Deselect" once they all are.
+ */
+const EventSelectButton = ({
+  albumId,
+  selection,
+  onSelectAlbum,
+}: {
+  albumId: number;
+  selection: PhotoSelectionStore;
+  onSelectAlbum: (albumId: number) => Promise<void>;
+}) => {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const selecting = useSelectionMode(selection);
+  const scope = useContext(SelectionScopeContext);
+  const allSelected = useAlbumFullySelected(selection, albumId, scope);
+  const [loading, setLoading] = useState(false);
+
+  if (!selecting) return null;
+
+  return (
+    <Pressable
+      onPress={async () => {
+        if (loading) return;
+        setLoading(true);
+        try {
+          await onSelectAlbum(albumId);
+        } finally {
+          setLoading(false);
+        }
+      }}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityState={{ busy: loading }}
+      className="min-w-[44px] items-end pl-3"
+      style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={theme.primary} />
+      ) : (
+        <Text variant="sm" color="primary" className="font-semibold">
+          {t(
+            allSelected
+              ? "photos.selection.deselectEvent"
+              : "photos.selection.selectEvent",
+          )}
+        </Text>
+      )}
+    </Pressable>
+  );
+};
+
 const DayHeader = memo(
   ({
     date,
     endDate,
     title,
+    albumId = null,
+    selection,
+    onSelectAlbum,
   }: {
     date: Date;
     endDate: Date | null;
     title: string | null;
+    albumId?: number | null;
+    selection?: PhotoSelectionStore;
+    onSelectAlbum?: (albumId: number) => Promise<void>;
   }) => {
     const dateLabel = useDateLabel(date, endDate);
+    const canSelectEvent =
+      title !== null && albumId !== null && !!selection && !!onSelectAlbum;
 
     return (
       // Fixed height: the layout computes row offsets in advance.
       <View
-        className="px-4"
+        className="flex-row items-end px-4"
         style={{
           height: title ? EVENT_HEADER_ROW_HEIGHT : HEADER_ROW_HEIGHT,
-          justifyContent: "flex-end",
           paddingBottom: 8,
         }}
-        accessible
-        accessibilityRole="header"
-        accessibilityLabel={title ? `${title}, ${dateLabel}` : dateLabel}
       >
-        {title ? (
-          <>
+        <View
+          className="flex-1"
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={title ? `${title}, ${dateLabel}` : dateLabel}
+        >
+          {title ? (
+            <>
+              <Text variant="lg" numberOfLines={1}>
+                {title}
+              </Text>
+              <Text variant="sm" color="muted" numberOfLines={1}>
+                {dateLabel}
+              </Text>
+            </>
+          ) : (
             <Text variant="lg" numberOfLines={1}>
-              {title}
-            </Text>
-            <Text variant="sm" color="muted" numberOfLines={1}>
               {dateLabel}
             </Text>
-          </>
-        ) : (
-          <Text variant="lg" numberOfLines={1}>
-            {dateLabel}
-          </Text>
+          )}
+        </View>
+        {canSelectEvent && (
+          <EventSelectButton
+            albumId={albumId}
+            selection={selection}
+            onSelectAlbum={onSelectAlbum}
+          />
         )}
       </View>
     );
@@ -564,6 +883,8 @@ const StickyDayHeader = memo(
     pinned,
     scrollY,
     headerShown,
+    selection,
+    onSelectAlbum,
   }: {
     row: DayHeaderRow;
     /** Scroll position at which the header starts, and the one where the next header starts. */
@@ -572,13 +893,17 @@ const StickyDayHeader = memo(
     pinned: boolean;
     scrollY: SharedValue<number>;
     headerShown: SharedValue<number>;
+    selection?: PhotoSelectionStore;
+    onSelectAlbum?: (albumId: number) => Promise<void>;
   }) => {
     const { theme } = useTheme();
 
+    // Only the number goes into the worklet: the row also holds Dates, which worklets cannot copy.
+    const rowHeight = row.height;
     const style = useAnimatedStyle(() => {
       const below = pinned ? HEADER_HEIGHT : headerShown.value * HEADER_HEIGHT;
       const y = top - scrollY.value;
-      const limit = nextTop - scrollY.value - row.height;
+      const limit = nextTop - scrollY.value - rowHeight;
       // Where the list draws it, and where it should be: no lower than the page header, no higher than the push.
       const sticky = Math.min(Math.max(y, 0), limit);
       const wanted = Math.min(Math.max(y, below), limit);
@@ -587,7 +912,14 @@ const StickyDayHeader = memo(
 
     return (
       <Animated.View style={[{ backgroundColor: theme.background }, style]}>
-        <DayHeader date={row.date} endDate={row.endDate} title={row.title} />
+        <DayHeader
+          date={row.date}
+          endDate={row.endDate}
+          title={row.title}
+          albumId={row.albumId}
+          selection={selection}
+          onSelectAlbum={onSelectAlbum}
+        />
       </Animated.View>
     );
   },
